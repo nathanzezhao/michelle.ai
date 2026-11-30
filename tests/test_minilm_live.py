@@ -58,3 +58,19 @@ def test_minilm_catalog_gold_pairs(monkeypatch):
     mixed = command_layer.match_command("quit notes and calendar")
     assert mixed.get("status") == "hit"
     assert [h["handler_id"] for h in mixed.get("hits") or []] == ["quit_app"]
+    email_for_me = command_layer.match_command("send an email for me")
+    assert email_for_me.get("status") == "hit"
+    assert [h["handler_id"] for h in email_for_me.get("hits") or []] == ["send_email"]
+    later = command_layer.match_command("email me later")
+    assert later.get("status") == "miss"
+    write_email = command_layer.match_command("write an email for me")
+    assert write_email.get("status") == "hit"
+    assert [h["handler_id"] for h in write_email.get("hits") or []] == ["send_email"]
+    how_send = command_layer.match_command("how do I send an email")
+    assert how_send.get("status") == "miss"
+    kill = command_layer.match_command("kill notes")
+    assert kill.get("status") == "hit"
+    assert [h["handler_id"] for h in kill.get("hits") or []] == ["quit_app"]
+    hide = command_layer.match_command("hide notes")
+    assert hide.get("status") == "hit"
+    assert [h["handler_id"] for h in hide.get("hits") or []] == ["close_app"]

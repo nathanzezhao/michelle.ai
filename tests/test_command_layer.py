@@ -87,6 +87,10 @@ def _is_chat_sink(text: str) -> bool:
         return True
     if "steps to open" in t or "steps to close" in t:
         return True
+    if "how do i send" in t or "how do you send" in t or "how to send" in t:
+        return True
+    if "steps to send" in t or "teach me how to email" in t:
+        return True
     if "quit my job" in t or "closed the deal" in t:
         return True
     if "email me later" in t:
@@ -98,7 +102,7 @@ def _is_open_phrase(text: str) -> bool:
     t = (text or "").strip().lower()
     if _is_chat_sink(t):
         return False
-    if t in {"open", "launch", "kick off", "pull up", "fire up"}:
+    if t in {"open", "launch", "kick off", "pull up", "fire up", "start", "open up"}:
         return True
     return any(
         bit in t
@@ -109,6 +113,8 @@ def _is_open_phrase(text: str) -> bool:
             "launch ",
             "pull up",
             "fire up",
+            "start ",
+            "open up",
         )
     )
 
@@ -149,21 +155,29 @@ def fake_embed(text: str):
     if has_email or "send an email" in t:
         return list(EMAIL_VEC)
     if (
-        t in {"close", "close notes", "clsoe it"}
+        t in {"close", "close notes", "clsoe it", "hide", "hide notes"}
         or t.startswith("close ")
         or t.startswith("clsoe ")
+        or t.startswith("hide ")
+        or t.startswith("close out")
     ):
         return list(CLOSE_VEC)
-    if t in {"quit", "quit notes"} or t.startswith("quit "):
+    if (
+        t in {"quit", "quit notes", "kill", "kill notes"}
+        or t.startswith("quit ")
+        or t.startswith("kill ")
+        or t.startswith("force quit")
+        or t.startswith("fully quit")
+    ):
         return list(QUIT_VEC)
     # Prototype paraphrases Ned may index ("open an app", "launch an application").
     if any(bit in t for bit in ("open", "kick off", "launch", "pull up")):
         return list(OPEN_VEC)
-    if "email" in t or "gmail" in t:
+    if "email" in t or "gmail" in t or "mail" in t:
         return list(EMAIL_VEC)
-    if "close" in t or "clsoe" in t:
+    if "close" in t or "clsoe" in t or "hide" in t or "minimize" in t or "away" in t:
         return list(CLOSE_VEC)
-    if "quit" in t:
+    if "quit" in t or "kill" in t or t.startswith("shut "):
         return list(QUIT_VEC)
     if any(bit in t for bit in ("hello", "how do i", "yo wsp", "later")):
         return list(CHAT_VEC)
@@ -315,6 +329,26 @@ def test_match_command_kick_off_notes_is_open_hit():
     assert _match_status(out) == "hit"
     handlers = [h.get("handler_id") or h.get("action_type") for h in _match_hits(out)]
     assert "open_app" in handlers
+
+
+def test_match_command_send_an_email_for_me_is_send_email_hit():
+    cl = _need_command_layer()
+    out = cl.match_command("send an email for me")
+    assert _match_status(out) == "hit"
+    handlers = [h.get("handler_id") or h.get("action_type") for h in _match_hits(out)]
+    assert handlers == ["send_email"]
+    later = cl.match_command("email me later")
+    assert _match_status(later) == "miss"
+
+
+def test_match_command_write_an_email_hits_and_howto_send_misses():
+    cl = _need_command_layer()
+    out = cl.match_command("write an email for me")
+    assert _match_status(out) == "hit"
+    handlers = [h.get("handler_id") or h.get("action_type") for h in _match_hits(out)]
+    assert handlers == ["send_email"]
+    how = cl.match_command("how do I send an email")
+    assert _match_status(how) == "miss"
 
 
 # --- 2. classic 'open Notes' still ACTION via stub --------------------------

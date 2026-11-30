@@ -71,7 +71,11 @@ def _stub_is_chat_sink(text: str) -> bool:
         return True
     if "steps to open" in t or "steps to close" in t:
         return True
-    if "quit my job" in t or "closed the deal" in t:
+    if "how do i send" in t or "how do you send" in t or "how to send" in t:
+        return True
+    if "steps to send" in t or "teach me how to email" in t:
+        return True
+    if "quit my job" in t or "closed the deal" in t or "left my job" in t:
         return True
     if "email me later" in t:
         return True
@@ -134,17 +138,32 @@ def stub_embed_text(text: str):
         return list(_OPEN_VEC)
     if has_email or "send an email" in t or "send an ema" in t:
         return list(_EMAIL_VEC)
-    if t in {"close", "close notes"} or t.startswith("close ") or t.startswith("shut "):
-        return list(_CLOSE_VEC)
-    if t in {"quit", "quit notes"} or t.startswith("quit "):
+    # Quit before close: "shut notes down" is quit_app; "shut notes" is close_app.
+    if (
+        t in {"quit", "quit notes", "kill", "kill notes"}
+        or t.startswith("quit ")
+        or t.startswith("kill ")
+        or t.startswith("force quit")
+        or t.startswith("fully quit")
+        or ("shut" in t and "down" in t)
+    ):
         return list(_QUIT_VEC)
+    if (
+        t in {"close", "close notes", "hide", "hide notes"}
+        or t.startswith("close ")
+        or t.startswith("clsoe ")
+        or t.startswith("hide ")
+        or t.startswith("close out")
+        or t.startswith("shut ")
+    ):
+        return list(_CLOSE_VEC)
     if any(bit in t for bit in ("open", "kick off", "launch", "pull up")):
         return list(_OPEN_VEC)
     if "email" in t or "gmail" in t:
         return list(_EMAIL_VEC)
-    if "close" in t or "clsoe" in t or "shut" in t:
+    if "close" in t or "clsoe" in t or "hide" in t or "minimize" in t or "away" in t:
         return list(_CLOSE_VEC)
-    if "quit" in t or "quti" in t:
+    if "quit" in t or "kill" in t or "quti" in t or t.startswith("shut "):
         return list(_QUIT_VEC)
     return list(_OTHER_VEC)
 
