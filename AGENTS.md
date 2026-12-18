@@ -8,7 +8,7 @@ Desktop AI assistant: Electron floating UI + FastAPI backend. Not a plain LLM wr
 |-------|------|
 | UI | Electron + Vite/React (`renderer/`, `main.js`) — chat (default), voice stub, collapsed |
 | API | FastAPI (`main.py`) |
-| LLM | Ollama (default), Gemini, or mock via `LLM_PROVIDER` |
+| LLM | Ollama (default), Gemini, or mock via `LLM_PROVIDER` (chat/intent only — embeddings are local MiniLM) |
 | DB | SQLite (`michelle.db`, gitignored) |
 | RAG | Local `docs/` → SQLite FTS5 (`retrieve.py`) |
 | Actions | Whitelist only: `open_app`, `send_email` (`actions.py`) |
@@ -30,8 +30,10 @@ Requires `.env` for provider keys. See README for Composio Gmail setup.
 ```
 POST /chat
   → load history + long-term facts (memory.py, long_term_memory.py)
-  → classify_intent → CHAT | RETRIEVE | REMEMBER | ACTION
-  → engine for that intent
+  → pad / PENDING / composer continuation
+  → cosine command layer (hit → ACTION)
+  → else classify_intent → CHAT | RETRIEVE | REMEMBER
+  → RETRIEVE: code evaluator; close-miss asks once
   → save turn (+ facts / action audit row)
 ```
 

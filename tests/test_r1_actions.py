@@ -133,6 +133,8 @@ class FakeSubprocess:
         self.calls = []
         self.returncode = 0
         self.running = ["Notes", "Safari", "Google Chrome", "Slack", "Mail", "Finder"]
+        # Processes System Events still sees when background only is true.
+        self.background = []
 
     def run(self, argv, **kwargs):
         # NativeExecutor must pass args as a list, never a shell string (§5).
@@ -145,8 +147,14 @@ class FakeSubprocess:
             and any("every process" in str(part) for part in argv)
         )
         if is_list:
+            names = list(self.running)
+            script = " ".join(str(part) for part in argv)
+            if "background only" not in script:
+                for extra in self.background:
+                    if extra not in names:
+                        names.append(extra)
             return types.SimpleNamespace(
-                returncode=0, stdout=", ".join(self.running), stderr=""
+                returncode=0, stdout=", ".join(names), stderr=""
             )
         return types.SimpleNamespace(
             returncode=self.returncode, stdout="", stderr=""
@@ -728,6 +736,74 @@ def test_close_and_quit_then_open_does_not_skip_quit(client, ids, fake_open):
     ]
 
 
+def test_quit_notes_and_calendar_quits_both(client, ids, fake_open, monkeypatch):
+    """Distributive quit: 'and' is not an app; both named apps get quit."""
+    fake_open.running = ["Notes", "Safari", "Calendar"]
+    monkeypatch.setattr(
+        actions,
+        "_list_installed_app_names",
+        lambda: ["Notes", "Safari", "Calendar"],
+    )
+    body = chat(client, "quit notes and calendar", ids)
+    assert body["action_type"] == "quit_app"
+    names = [n.lower() for n in body["resolved_params"]["app_names"]]
+    assert names == ["notes", "calendar"]
+    assert "and" not in names
+    assert body["confirm_required"] is True
+    out = confirm(client, ids, body["task_id"], "confirm")
+    assert out["task_status"] == "SUCCESS"
+    assert "already quit" not in (out.get("answer") or "").lower()
+    assert native_action_calls(fake_open) == [
+        ["osascript", "-e", 'tell application "Notes" to quit'],
+        ["osascript", "-e", 'tell application "Calendar" to quit'],
+    ]
+
+
+def test_quit_notes_and_calendar_quits_background_calendar(
+    client, ids, fake_open, monkeypatch
+):
+    """Calendar.app can be running with background only true — still quit it."""
+    fake_open.running = ["Notes", "Safari"]
+    fake_open.background = ["Calendar"]
+    monkeypatch.setattr(
+        actions,
+        "_list_installed_app_names",
+        lambda: ["Notes", "Safari", "Calendar"],
+    )
+    body = chat(client, "quit notes and calendar", ids)
+    assert body["action_type"] == "quit_app"
+    out = confirm(client, ids, body["task_id"], "confirm")
+    assert out["task_status"] == "SUCCESS"
+    assert native_action_calls(fake_open) == [
+        ["osascript", "-e", 'tell application "Notes" to quit'],
+        ["osascript", "-e", 'tell application "Calendar" to quit'],
+    ]
+    assert "already quit" not in (out.get("answer") or "").lower()
+
+
+def test_quit_calendar_widget_only_is_already_quit(
+    client, ids, fake_open, monkeypatch
+):
+    """CalendarWidgetExtension is not Calendar.app — do not quit the widget."""
+    fake_open.running = ["Notes", "Safari"]
+    fake_open.background = ["CalendarWidgetExtension"]
+    monkeypatch.setattr(
+        actions,
+        "_list_installed_app_names",
+        lambda: ["Notes", "Safari", "Calendar"],
+    )
+    body = chat(client, "quit notes and calendar", ids)
+    out = confirm(client, ids, body["task_id"], "confirm")
+    assert out["task_status"] == "SUCCESS"
+    calls = native_action_calls(fake_open)
+    assert ["osascript", "-e", 'tell application "Notes" to quit'] in calls
+    assert not any("CalendarWidgetExtension" in " ".join(c) for c in calls)
+    assert not any(
+        c == ["osascript", "-e", 'tell application "Calendar" to quit'] for c in calls
+    )
+    assert "already quit" in (out.get("answer") or "").lower()
+
+
 def test_quit_then_open_keeps_both_targets(client, ids, fake_open):
     fake_open.running = list(fake_open.running) + ["Music"]
     body = chat(client, "quit notes and open music", ids)
@@ -936,8 +1012,8 @@ def test_non_whitelisted_order_is_chat_no_row(client, ids, text):
 
 
 def test_unsupported_after_classify_no_row(client, ids, monkeypatch):
-    # Force the post-classify branch: intent=ACTION but the analyzer returns a
-    # non-whitelisted type — code-side validation must treat it as unsupported.
+    # Miss path: classifier ACTION is coerced to CHAT. A patched analyzer
+    # that returns unsupported must not spawn a row.
     monkeypatch.setattr(
         main,
         "analyze_action_request",
@@ -949,9 +1025,8 @@ def test_unsupported_after_classify_no_row(client, ids, monkeypatch):
             "related": False,
         },
     )
-    body = chat(client, "open Notes", ids)
+    body = chat(client, "please do the thing", ids)
     assert body["engine"] == "chat"
-    assert body["answer"] == main.UNSUPPORTED_ACTION_REPLY
     assert_no_task_fields(body)
     assert action_rows(ids) == []
 
@@ -2496,40 +2571,7 @@ def test_ambiguous_draft_pick_survives_on_pad(client, ids, fake_composio):
 # --- Pad follow-ups (try again / it wasn't) ----------------------------------
 
 
-def _stub_pad_embed(text: str):
-    t = (text or "").lower()
-    if any(
-        bit in t
-        for bit in (
-            "unrelated chat",
-            "hello",
-            "what's for lunch",
-            "whats for lunch",
-        )
-    ):
-        return [0.0, 0.0, 1.0]
-    if "clos" in t:
-        return [0.0, 0.5, 0.5]
-    if (
-        t.strip() in {"open it", "open"}
-        or t.startswith("open ")
-        or "open calendar" in t
-        or "opening" in t
-    ):
-        return [0.0, 1.0, 0.0]
-    if any(
-        bit in t
-        for bit in (
-            "try again",
-            "wasn't",
-            "wasnt",
-            "retry quitting",
-            "already quit",
-            "quit",
-        )
-    ):
-        return [1.0, 0.0, 0.0]
-    return [0.0, 0.0, 1.0]
+from conftest import stub_embed_text as _stub_pad_embed
 
 
 def _enable_calendar(fake_open, monkeypatch, running=True):
